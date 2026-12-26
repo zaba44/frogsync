@@ -1,0 +1,35 @@
+name: Chrome Web Store status
+
+# Tylko odczyt: sprawdza, czy klucz dziala i jaka wersja jest w sklepie. Niczego nie publikuje.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cws-status.yml'
+      - 'extension/tools/cws-publish.mjs'
+
+permissions: {}
+
+jobs:
+  status:
+    name: Read store status
+    if: github.repository == 'zaba44/frogsync' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read status
+        working-directory: extension
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: b1920f7f-2f85-4e4f-b3c6-8f7741dd9f27
+          CWS_EXTENSION_ID: eekbpjebaffaienbopehiebnejchffpj
+        run: node tools/cws-publish.mjs --status

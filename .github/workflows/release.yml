@@ -329,6 +329,44 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+  chrome-store:
+    name: Submit to Chrome Web Store
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install extension dependencies
+        working-directory: extension
+        run: npm ci
+
+      - name: Build packages
+        working-directory: extension
+        run: npm run build:zip
+
+      - name: Upload and submit for review
+        working-directory: extension
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: b1920f7f-2f85-4e4f-b3c6-8f7741dd9f27
+          CWS_EXTENSION_ID: eekbpjebaffaienbopehiebnejchffpj
+        run: node tools/cws-publish.mjs dist/chrome-store.zip
+
   server-image:
     name: Publish server image to GHCR
     needs: test
