@@ -36,7 +36,13 @@ const failures: string[] = [];
 async function scenario(name: string, body: () => Promise<void>) {
   const started = Date.now();
   try { await body(); passed++; console.log(`  ok    ${name} [${Date.now() - started} ms]`); }
-  catch (err) { failures.push(name); console.log(`  FAIL  ${name}\n        ${err instanceof Error ? err.message : String(err)}`); }
+  catch (err) {
+    failures.push(name);
+    const reason = err instanceof Error ? err.message : String(err);
+    console.log(`  FAIL  ${name}\n        ${reason}`);
+    // Adnotacja jest widoczna przy przebiegu bez zagladania do pelnego dziennika
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=${name.replace(/[:,]/g, ' ')}::${reason.replace(/\r?\n/g, '%0A')}`);
+  }
 }
 
 function expect(condition: unknown, message: string): asserts condition {
@@ -1361,18 +1367,30 @@ await scenario('nowa karta: fokus tylko przy starcie i bez zmiany wpisanego teks
     browser.storage.onChanged = {
       addListener(fn: typeof storageListener) { storageListener = fn; },
     };
+    // Strona nie zabiera kursora po 300 ms od startu (mayFocusSearch) — regula ma wlasne
+    // sprawdzenie nizej. Tu zegar stoi, zeby zacieta maszyna nie zmieniala wyniku.
+    performance.now = () => 0;
     await import('../src/newtab.js');
-    await new Promise(r => setTimeout(r, 30));
-    expect(focusCalls === 1, 'nie ustawiono jednorazowego fokusu');
+    // Pierwszy render trwa roznie dlugo — czekamy na skutek, nie na sztywny czas
+    for (let i = 0; i < 500 && focusCalls === 0; i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 100));   // drugi fokus tez bylby bledem
+    expect(focusCalls === 1, `fokus ustawiono ${focusCalls} razy zamiast raz`);
 
     doc.getElementById('search').value = 'nie kasuj tekstu';
     doc.handlers.keydown.forEach((fn: (e: any) => void) => fn({}));
     storageListener?.({ [KEYS.settings]: { newValue: {} } }, 'local');
-    await new Promise(r => setTimeout(r, 30));
+    await new Promise(r => setTimeout(r, 200));
     expect(focusCalls === 1 &&
       doc.getElementById('search').value === 'nie kasuj tekstu',
       'odswiezenie ponowilo fokus albo skasowalo wpisany tekst');
+
+    const { mayFocusSearch } = await import('../src/core/startpage.js');
+    expect(mayFocusSearch(true, false, 299, true, 'BODY'), 'kursor nie trafia do wyszukiwarki tuz po starcie');
+    expect(!mayFocusSearch(true, false, 300, true, 'BODY'), 'po 300 ms strona zabiera kursor z paska adresu');
+    expect(!mayFocusSearch(true, true, 10, true, 'BODY'), 'strona zabiera kursor, gdy uzytkownik juz cos zrobil');
+    expect(!mayFocusSearch(false, false, 10, true, 'BODY'), 'wylaczona opcja nadal przenosi kursor');
   } finally {
+    delete (performance as any).now;
     browser.storage.onChanged = oldChanged;
     for (const [k, value] of Object.entries(old)) {
       if (value === undefined) delete g[k];
